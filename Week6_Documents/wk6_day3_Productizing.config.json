@@ -1,0 +1,31 @@
+{
+  "input_pdf": "CONSTITUTION_MAUTUMA_ONE_NEW.pdf",
+  "pdf_fallback_paths": [
+    "{home}/OneDrive/Desktop/Mautuma/CONSTITUTION_MAUTUMA_ONE_NEW.pdf"
+  ],
+  "output_filename": "CONSTITUTION_MAUTUMA_ONE_EDIT.docx",
+  "output_directory": "",
+  "document_title": "CONSTITUTION_MAUTUMA_ONE Edited and summarised",
+  "prepared_by": "Abisai",
+  "prepared_by_label": "Prepared by",
+  "date_label": "Date",
+  "analysis_heading": "Leaders removal",
+  "analysis_prompt": "highlight the process of removal of a member and a leader:",
+  "table_style": "Table Grid",
+  "table_item_heading": "Item",
+  "table_details_heading": "Details",
+  "ai": {
+    "enabled": true,
+    "model": "claude-haiku-4-5",
+    "max_tokens": 512,
+    "max_input_characters": 12000
+  },
+  "display": {
+    "separator_character": "=",
+    "separator_width": 130,
+    "pages_label": "Pages",
+    "page_heading": "--- Page {page} ---",
+    "ai_heading": "AI analysis",
+    "source_label": "Source document"
+  }
+}
