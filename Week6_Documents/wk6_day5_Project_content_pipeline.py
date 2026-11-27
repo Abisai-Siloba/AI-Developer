@@ -10,8 +10,39 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from flask import Flask, render_template_string, request
+
 
 logger = logging.getLogger(__name__)
+
+app = Flask(__name__)
+
+WEB_FORM_TEMPLATE = """
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Content Pipeline</title>
+</head>
+<body>
+    <main>
+        <h1>Content Pipeline</h1>
+        <form method="post">
+            <label for="topic">What should the content be about?</label>
+            <textarea id="topic" name="topic" required>{{ topic|e }}</textarea>
+            <button type="submit">Generate content</button>
+        </form>
+        {% if result is not none %}
+        <section aria-labelledby="result-heading">
+            <h2 id="result-heading">Content package</h2>
+            <pre>{{ result|e }}</pre>
+        </section>
+        {% endif %}
+    </main>
+</body>
+</html>
+"""
 
 
 def _log_error(message: str, input_value: object) -> None:
@@ -157,6 +188,20 @@ def run_pipeline(topic: object) -> str:
     return final
 
 
+@app.route("/", methods=["GET", "POST"])
+def home():
+    topic = ""
+    result = None
+    if request.method == "POST":
+        topic = request.form.get("topic", "")
+        result = run_pipeline(topic)
+    return render_template_string(
+        WEB_FORM_TEMPLATE,
+        topic=topic,
+        result=result,
+    )
+
+
 if __name__ == "__main__":
     from dotenv import load_dotenv
 
@@ -168,5 +213,4 @@ if __name__ == "__main__":
             logging.FileHandler("automation.log", encoding="utf-8"),
         ],
     )
-    result = run_pipeline("talk on what is trending")
-    print(result)
+    app.run(debug=False)
