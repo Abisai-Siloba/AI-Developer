@@ -1,6 +1,6 @@
 """
-Content pipeline; Research by Topic or description
-Three steps_workflow: research, summarize, format.
+Content pipeline: Research by topic or description.
+Three-step workflow: research, summarize, format.
 Content package: blog post + 5 tweets + 1 LinkedIn post + 1 Facebook post.
 """
 
@@ -133,11 +133,11 @@ HTML_TEMPLATE = """
 </head>
 <body>
     <div class="card">
-        <h1>Kenyan Business Content Pipeline</h1>
+        <h1>AI Content Pipeline</h1>
         <p class="subtitle">Enter a topic to generate a blog post, 5 tweets, 1 LinkedIn post, and 1 Facebook post.</p>
         
         <form method="POST" action="/" onsubmit="showLoading()">
-            <input type="text" name="topic" placeholder="e.g., Mobile money trends for SMEs in Kenya" value="{{ topic }}" required>
+            <input type="text" name="topic" placeholder="e.g., Remote work productivity trends" value="{{ topic }}" required>
             <button type="submit" id="submitBtn">Generate Content</button>
         </form>
 
@@ -234,9 +234,9 @@ def _generate(prompt: str) -> str:
 
 
 def research(topic: str) -> str:
-    """Calls AI to gather backgrounds on the topic."""
+    """Calls AI to gather background information on the topic."""
     return _generate(
-        f"Research this topic for a Kenyan business audience: {topic}"
+        f"Research this topic thoroughly for a general business audience: {topic}"
     )
 
 
@@ -248,9 +248,8 @@ def summarize(raw_text: str) -> str:
 def format_output(summary: str) -> str:
     """Create a blog post and matching social content package."""
     return _generate(
-        "Create a complete content package for a Kenyan business audience "
-        "using the key points below. Return exactly these sections in this "
-        "order:\n"
+        "Create a complete content package using the key points below. "
+        "Return exactly these sections in this order:\n"
         "1. Blog post: one complete, polished blog post with a title and body.\n"
         "2. Tweets: exactly 5 distinct, standalone tweets, numbered 1 to 5.\n"
         "3. LinkedIn post: exactly 1 professional LinkedIn post.\n"
@@ -323,3 +322,47 @@ def home():
     error = None
 
     if request.method == "POST":
+        topic = request.form.get("topic", "").strip()
+        if not topic:
+            error = "Please enter a topic."
+        else:
+            result = run_pipeline(topic)
+            if (
+                result.startswith("Pipeline failed")
+                or result.startswith("Invalid input")
+                or result.startswith("Pipeline output could not be saved")
+            ):
+                error = result
+                result = None
+
+    return render_template_string(
+        HTML_TEMPLATE,
+        topic=topic,
+        result=result,
+        error=error,
+    )
+
+
+@app.route("/generate", methods=["GET", "POST"])
+def generate_endpoint():
+    data = request.get_json(silent=True)
+    topic = data.get("topic") if isinstance(data, dict) else None
+    if topic is None:
+        topic = request.args.get("topic", "")
+    if not isinstance(topic, str) or not topic.strip():
+        return jsonify({"error": "Missing or invalid 'topic' parameter."}), 400
+
+    topic = topic.strip()
+    result = run_pipeline(topic)
+    if (
+        result.startswith("Pipeline failed")
+        or result.startswith("Invalid input")
+        or result.startswith("Pipeline output could not be saved")
+    ):
+        return jsonify({"error": result}), 500
+    return jsonify({"topic": topic, "content_package": result})
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)

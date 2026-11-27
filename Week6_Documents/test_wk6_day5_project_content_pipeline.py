@@ -16,6 +16,52 @@ SPEC.loader.exec_module(advanced_ai_application)
 
 
 class AdvancedAIApplicationTests(unittest.TestCase):
+    def test_home_route_renders_form(self) -> None:
+        response = advanced_ai_application.app.test_client().get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'name="topic"', response.data)
+
+    def test_home_route_runs_pipeline_for_submitted_topic(self) -> None:
+        with patch.object(
+            advanced_ai_application,
+            "run_pipeline",
+            return_value="generated package",
+        ) as run_pipeline:
+            response = advanced_ai_application.app.test_client().post(
+                "/",
+                data={"topic": "Kenyan agriculture"},
+            )
+
+        run_pipeline.assert_called_once_with("Kenyan agriculture")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"generated package", response.data)
+
+    def test_generate_endpoint_validates_and_returns_json(self) -> None:
+        client = advanced_ai_application.app.test_client()
+        invalid_response = client.post("/generate", json={"topic": 123})
+        self.assertEqual(invalid_response.status_code, 400)
+
+        with patch.object(
+            advanced_ai_application,
+            "run_pipeline",
+            return_value="generated package",
+        ) as run_pipeline:
+            response = client.post(
+                "/generate",
+                json={"topic": " Kenyan agriculture "},
+            )
+
+        run_pipeline.assert_called_once_with("Kenyan agriculture")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json(),
+            {
+                "topic": "Kenyan agriculture",
+                "content_package": "generated package",
+            },
+        )
+
     def test_format_output_requests_the_complete_content_package(self) -> None:
         with patch.object(
             advanced_ai_application,
