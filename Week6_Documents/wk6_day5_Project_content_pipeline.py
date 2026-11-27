@@ -133,7 +133,7 @@ HTML_TEMPLATE = """
 </head>
 <body>
     <div class="card">
-        <h1>AI Content Pipeline</h1>
+        <h1>Business content Generator Pipeline</h1>
         <p class="subtitle">Enter a topic to generate a blog post, 5 tweets, 1 LinkedIn post, and 1 Facebook post.</p>
         
         <form method="POST" action="/" onsubmit="showLoading()">

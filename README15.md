@@ -10,10 +10,14 @@ three-step AI workflow:
 3. Turns those points into a blog post, exactly five numbered tweets, one
    LinkedIn post, and one Facebook post.
 
-The generated package is printed in the terminal and saved to
+The generated package is displayed in the web app and saved to
 `Week6_Documents\content_package.txt`. Each successful run replaces the file
 with the latest package. Review AI-generated research and content for accuracy
 and suitability before publishing.
+
+## Live web app
+
+The deployed web app is ready to test: [Business Content Generator](https://business-content-generator.onrender.com).
 
 ## Setup cost and monthly maintenance
 
@@ -28,7 +32,7 @@ Anthropic API usage is billed separately by the provider.
 2. Open PowerShell in the repository folder and install the required packages:
 
    ```powershell
-   python -m pip install anthropic python-dotenv
+   python -m pip install anthropic python-dotenv Flask
    ```
 
 3. Create a `.env` file in the repository folder and add your Anthropic API
@@ -50,8 +54,7 @@ From the repository folder, run:
 python .\Week6_Documents\wk6_day5_Project_content_pipeline.py
 ```
 
-The script runs the sample topic configured in its `__main__` block. To use a
-different topic, edit the argument to `run_pipeline(...)` at the bottom of the
-script, save the file, and run the command again. The generated content is
-printed in the terminal and saved to `Week6_Documents\content_package.txt`;
-execution details and errors are written to `automation.log`.
+The Flask web app starts locally. Open `http://127.0.0.1:10000` in a browser,
+enter a topic, and select **Generate Content**. The generated content is shown
+on the page and saved to `Week6_Documents\content_package.txt`; execution
+details and errors are written to `automation.log`.
