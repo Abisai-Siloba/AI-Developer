@@ -22,6 +22,8 @@ class AdvancedAIApplicationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'name="topic"', response.data)
         self.assertIn(b"Generate content", response.data)
+        self.assertIn(b"place-items: center", response.data)
+        self.assertIn(b"font-weight: 700", response.data)
 
     def test_web_app_runs_pipeline_for_submitted_topic(self) -> None:
         with patch.object(

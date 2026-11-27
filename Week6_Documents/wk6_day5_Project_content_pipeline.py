@@ -24,14 +24,47 @@ WEB_FORM_TEMPLATE = """
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Content Pipeline</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            min-height: 100vh;
+            margin: 0;
+            padding: 24px;
+            display: grid;
+            place-items: center;
+            font-family: Arial, sans-serif;
+            font-weight: 700;
+        }
+        main {
+            width: min(100%, 640px);
+        }
+        form {
+            display: grid;
+            gap: 12px;
+        }
+        textarea,
+        button,
+        pre {
+            font: inherit;
+        }
+        textarea {
+            min-height: 120px;
+        }
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+    </style>
 </head>
 <body>
     <main>
-        <h1>Content Pipeline</h1>
+        <h1>Business Content Generator</h1>
         <form method="post">
-            <label for="topic">What should the content be about?</label>
+            <label for="topic">What is your content about?</label>
             <textarea id="topic" name="topic" required>{{ topic|e }}</textarea>
-            <button type="submit">Generate content</button>
+            <button type="submit">Search content</button>
         </form>
         {% if result is not none %}
         <section aria-labelledby="result-heading">
