@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template_string, request
 
 load_dotenv()
 
@@ -26,6 +26,151 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 app = Flask(__name__)
+
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Content Pipeline</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f4f6f8;
+            color: #1f2937;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 0 20px;
+            line-height: 1.6;
+        }
+        .card {
+            background: #ffffff;
+            padding: 28px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+        }
+        h1 {
+            margin-top: 0;
+            font-size: 1.6rem;
+            color: #111827;
+        }
+        p.subtitle {
+            color: #6b7280;
+            margin-top: -8px;
+            margin-bottom: 24px;
+            font-size: 0.95rem;
+        }
+        form {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        input[type="text"] {
+            flex: 1;
+            min-width: 240px;
+            padding: 12px 14px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        button {
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 22px;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #1d4ed8;
+        }
+        button:disabled {
+            background-color: #93c5fd;
+            cursor: not-allowed;
+        }
+        #loading {
+            display: none;
+            margin-top: 18px;
+            color: #2563eb;
+            font-weight: 500;
+        }
+        .error {
+            margin-top: 20px;
+            padding: 14px;
+            background-color: #fee2e2;
+            color: #991b1b;
+            border-radius: 8px;
+        }
+        .output-box {
+            margin-top: 24px;
+            padding: 20px;
+            background-color: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            white-space: pre-wrap;
+            font-size: 0.95rem;
+        }
+        .output-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 24px;
+            margin-bottom: -14px;
+        }
+        .copy-btn {
+            background-color: #e5e7eb;
+            color: #374151;
+            padding: 6px 12px;
+            font-size: 0.85rem;
+        }
+        .copy-btn:hover {
+            background-color: #d1d5db;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Kenyan Business Content Pipeline</h1>
+        <p class="subtitle">Enter a topic to generate a blog post, 5 tweets, 1 LinkedIn post, and 1 Facebook post.</p>
+        
+        <form method="POST" action="/" onsubmit="showLoading()">
+            <input type="text" name="topic" placeholder="e.g., Mobile money trends for SMEs in Kenya" value="{{ topic }}" required>
+            <button type="submit" id="submitBtn">Generate Content</button>
+        </form>
+
+        <div id="loading">Running 3-step pipeline (Researching → Summarizing → Formatting)... This may take 15–30 seconds.</div>
+
+        {% if error %}
+            <div class="error">{{ error }}</div>
+        {% endif %}
+
+        {% if result %}
+            <div class="output-header">
+                <strong>Generated Content Package</strong>
+                <button type="button" class="copy-btn" onclick="copyOutput()">Copy Text</button>
+            </div>
+            <div class="output-box" id="outputText">{{ result }}</div>
+        {% endif %}
+    </div>
+
+    <script>
+        function showLoading() {
+            document.getElementById("submitBtn").disabled = true;
+            document.getElementById("submitBtn").innerText = "Generating...";
+            document.getElementById("loading").style.display = "block";
+        }
+        function copyOutput() {
+            const text = document.getElementById("outputText").innerText;
+            navigator.clipboard.writeText(text);
+            alert("Content package copied to clipboard!");
+        }
+    </script>
+</body>
+</html>
+"""
 
 
 def _log_error(message: str, input_value: object) -> None:
@@ -171,33 +316,10 @@ def run_pipeline(topic: object) -> str:
     return final
 
 
-@app.route("/", methods=["GET"])
+@app.route("/", methods=["GET", "POST"])
 def home():
-    return jsonify({
-        "status": "online",
-        "usage": "Send a GET request to /generate?topic=your+topic or POST JSON {'topic': 'your topic'}",
-    })
+    topic = ""
+    result = None
+    error = None
 
-
-@app.route("/generate", methods=["GET", "POST"])
-def generate_endpoint():
-    data = request.get_json(silent=True) or {}
-    topic = data.get("topic") or request.args.get("topic", "")
-
-    if not topic.strip():
-        return jsonify({"error": "Missing 'topic' parameter."}), 400
-
-    result = run_pipeline(topic)
-    if (
-        result.startswith("Pipeline failed")
-        or result.startswith("Invalid input")
-        or result.startswith("Pipeline output could not be saved")
-    ):
-        return jsonify({"error": result}), 500
-
-    return jsonify({"topic": topic, "content_package": result})
-
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+    if request.method == "POST":
