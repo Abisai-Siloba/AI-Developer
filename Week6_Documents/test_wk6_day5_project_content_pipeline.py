@@ -16,30 +16,6 @@ SPEC.loader.exec_module(advanced_ai_application)
 
 
 class AdvancedAIApplicationTests(unittest.TestCase):
-    def test_web_app_displays_topic_form(self) -> None:
-        response = advanced_ai_application.app.test_client().get("/")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b'name="topic"', response.data)
-        self.assertIn(b"Generate content", response.data)
-        self.assertIn(b"place-items: center", response.data)
-        self.assertIn(b"font-weight: 700", response.data)
-
-    def test_web_app_runs_pipeline_for_submitted_topic(self) -> None:
-        with patch.object(
-            advanced_ai_application,
-            "run_pipeline",
-            return_value="<generated content>",
-        ) as run_pipeline:
-            response = advanced_ai_application.app.test_client().post(
-                "/",
-                data={"topic": "Kenyan agriculture"},
-            )
-
-        run_pipeline.assert_called_once_with("Kenyan agriculture")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"&lt;generated content&gt;", response.data)
-
     def test_format_output_requests_the_complete_content_package(self) -> None:
         with patch.object(
             advanced_ai_application,

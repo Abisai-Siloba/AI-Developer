@@ -4,78 +4,28 @@ Three steps_workflow: research, summarize, format.
 Content package: blog post + 5 tweets + 1 LinkedIn post + 1 Facebook post.
 """
 
-import os
 import logging
+import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, render_template_string, request
+from dotenv import load_dotenv
+from flask import Flask, jsonify, request
 
+load_dotenv()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler("automation.log", encoding="utf-8"),
+    ],
+)
 
 logger = logging.getLogger(__name__)
-
 app = Flask(__name__)
-
-WEB_FORM_TEMPLATE = """
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Content Pipeline</title>
-    <style>
-        * {
-            box-sizing: border-box;
-        }
-        body {
-            min-height: 100vh;
-            margin: 0;
-            padding: 24px;
-            display: grid;
-            place-items: center;
-            font-family: Arial, sans-serif;
-            font-weight: 700;
-        }
-        main {
-            width: min(100%, 640px);
-        }
-        form {
-            display: grid;
-            gap: 12px;
-        }
-        textarea,
-        button,
-        pre {
-            font: inherit;
-        }
-        textarea {
-            min-height: 120px;
-        }
-        pre {
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-        }
-    </style>
-</head>
-<body>
-    <main>
-        <h1>Business Content Generator</h1>
-        <form method="post">
-            <label for="topic">What is your content about?</label>
-            <textarea id="topic" name="topic" required>{{ topic|e }}</textarea>
-            <button type="submit">Search content</button>
-        </form>
-        {% if result is not none %}
-        <section aria-labelledby="result-heading">
-            <h2 id="result-heading">Content package</h2>
-            <pre>{{ result|e }}</pre>
-        </section>
-        {% endif %}
-    </main>
-</body>
-</html>
-"""
 
 
 def _log_error(message: str, input_value: object) -> None:
@@ -107,8 +57,8 @@ def _generate_with_anthropic(api_key: str, prompt: str) -> str:
 
 
 def _generate(prompt: str) -> str:
-    providers: tuple[tuple[str, str, Callable[[str, str], str]], ...] = (       
-        ("Anthropic", "ANTHROPIC_API_KEY", _generate_with_anthropic),       
+    providers: tuple[tuple[str, str, Callable[[str, str], str]], ...] = (
+        ("Anthropic", "ANTHROPIC_API_KEY", _generate_with_anthropic),
     )
 
     configured = []
@@ -221,29 +171,33 @@ def run_pipeline(topic: object) -> str:
     return final
 
 
-@app.route("/", methods=["GET", "POST"])
+@app.route("/", methods=["GET"])
 def home():
-    topic = ""
-    result = None
-    if request.method == "POST":
-        topic = request.form.get("topic", "")
-        result = run_pipeline(topic)
-    return render_template_string(
-        WEB_FORM_TEMPLATE,
-        topic=topic,
-        result=result,
-    )
+    return jsonify({
+        "status": "online",
+        "usage": "Send a GET request to /generate?topic=your+topic or POST JSON {'topic': 'your topic'}",
+    })
+
+
+@app.route("/generate", methods=["GET", "POST"])
+def generate_endpoint():
+    data = request.get_json(silent=True) or {}
+    topic = data.get("topic") or request.args.get("topic", "")
+
+    if not topic.strip():
+        return jsonify({"error": "Missing 'topic' parameter."}), 400
+
+    result = run_pipeline(topic)
+    if (
+        result.startswith("Pipeline failed")
+        or result.startswith("Invalid input")
+        or result.startswith("Pipeline output could not be saved")
+    ):
+        return jsonify({"error": result}), 500
+
+    return jsonify({"topic": topic, "content_package": result})
 
 
 if __name__ == "__main__":
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(message)s",
-        handlers=[
-            logging.FileHandler("automation.log", encoding="utf-8"),
-        ],
-    )
-    app.run(debug=False)
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
