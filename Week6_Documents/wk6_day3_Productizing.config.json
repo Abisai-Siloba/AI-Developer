@@ -1,16 +1,16 @@
 {
-  "input_pdf": "CONSTITUTION_MAUTUMA_ONE_NEW.pdf",
+  "input_pdf": "Mautuma_Project.pdf",
   "pdf_fallback_paths": [
-    "{home}/OneDrive/Desktop/Mautuma/CONSTITUTION_MAUTUMA_ONE_NEW.pdf"
+    "{home}/OneDrive/Desktop/Mautuma/Mautuma_Project.pdf"
   ],
-  "output_filename": "CONSTITUTION_MAUTUMA_ONE_EDIT.docx",
+  "output_filename": "Mautuma_Project.xlsx",
   "output_directory": "",
-  "document_title": "CONSTITUTION_MAUTUMA_ONE Edited and summarised",
+  "document_title": "project",
   "prepared_by": "Abisai",
   "prepared_by_label": "Prepared by",
   "date_label": "Date",
-  "analysis_heading": "Leaders removal",
-  "analysis_prompt": "highlight the process of removal of a member and a leader:",
+  "analysis_heading": "sort",
+  "analysis_prompt": "calculate; 1. The total amount, 2. Only the target amount and below:",
   "table_style": "Table Grid",
   "table_item_heading": "Item",
   "table_details_heading": "Details",

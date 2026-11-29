@@ -1,0 +1,52 @@
+Scoping Your Client Project
+
+Client - Automatically draft weekly stock reports for a Nairobi wholesale distributor and email them to 3 managers every Monday at 8am.
+
+Write a project brief before you write a single line of code. This is what separates a professional from someone who builds things clients never asked for:
+
+Client	-   Otieno Wholesale Supplies, Mombasa Road
+Problem	 -  Staff spend 2 hours every Monday manually compiling a sales report for 3 managers
+Solution	-  Python script that pulls from Google Sheets, generates a formatted HTML report, and emails it automatically at 8am every Monday
+Deliverables	-  Working script, .env setup instructions, 1-page user guide, 30-min handover call
+Timeline	-   5 days: Day 1 (setup), Day 2 (data), Day 3 (email), Day 4 (test), Day 5 (deliver)
+Price	-   KES 18,000 one-time build + KES 2,000/month support
+
+
+Identify the three biggest risks and how you will manage them. Every project has risks. Name them before they hit you:
+
+Risk 1: Data access
+Client's Google Sheet might not have consistent formatting. Fix: Ask for a sample export on Day 1 before writing any code.
+
+Risk 2: Scope creep
+Client asks to add more features mid-project. Fix: Agree in writing on deliverables before starting. Log any change requests separately.
+
+Risk 3: Technical failure
+Gmail app password changes, script breaks on their machine. Fix: Include setup instructions and test on a fresh environment before handover.
+
+
+Break the project into daily milestones. Vague timelines always slip:
+
+Day	        Milestone	                Done when
+Monday	    Setup and data sample	    I have their actual data and can read it with Python
+Tuesday 	Core report generation  	Script produces correct report for last week's data
+Wednesday	Email delivery	Report      arrives in 3 managers' inboxes correctly formatted
+Thursday	Scheduling and testing	    Script runs automatically at 8am, logs all results
+Friday	    Handover and documentation	Client admin can restart it without me
+
+
+Get sign-off on the brief before writing any code. One email to confirm agreement saves hours of revision later. Here is the template:
+
+Sign-off email template
+Hello Client,
+
+As agreed, here is what I will build for you:
+[paste brief summary]
+
+Timeline: 5 days, clock starts when I receive first deposit. 
+Price: KES 18,0000, first payment of KES 9,000 before I start
+
+Please reply with "Confirmed" so I can begin working.
+
+Regards,
+
+[Your name]

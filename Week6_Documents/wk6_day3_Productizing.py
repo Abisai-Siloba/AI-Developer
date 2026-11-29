@@ -1,4 +1,4 @@
-"""Extract PDF text and create a configurable Word report."""
+"""Extract PDF text and create a configurable Excel workout report."""
 
 import argparse
 import json
@@ -10,6 +10,7 @@ from typing import Any
 
 
 CONFIG_PATH = Path(__file__).with_suffix(".config.json")
+
 
 
 class ConfigurationError(ValueError):
@@ -66,9 +67,9 @@ def load_config(config_path: Path) -> dict[str, Any]:
         raise ConfigurationError("Configuration setting 'output_directory' must be text.")
 
     output_filename = Path(config["output_filename"])
-    if output_filename.name != config["output_filename"] or output_filename.suffix.lower() != ".docx":
+    if output_filename.name != config["output_filename"] or output_filename.suffix.lower() != ".xlsx":
         raise ConfigurationError(
-            "Configuration setting 'output_filename' must be a file name ending in .docx."
+            "Configuration setting 'output_filename' must be a file name ending in .xlsx."
         )
 
     ai_settings = config.get("ai")
@@ -152,7 +153,7 @@ def get_pdf_text(pdf_path: Path) -> list[str]:
     except ImportError as exc:
         raise RuntimeError(
             "The PDF reader is not installed. Install the required packages using "
-            "'python -m pip install pypdf python-docx python-dotenv anthropic'."
+            "'python -m pip install pypdf openpyxl python-dotenv anthropic'."
         ) from exc
 
     try:
@@ -223,32 +224,100 @@ def create_report(
     config: dict[str, Any],
     pdf_path: Path,
     ai_text: str,
+    page_texts: list[str],
 ) -> Path:
     try:
-        from docx import Document
+        import importlib
+
+        openpyxl = importlib.import_module("openpyxl")
+        openpyxl_styles = importlib.import_module("openpyxl.styles")
+        openpyxl_utils = importlib.import_module("openpyxl.utils")
+        Workbook = openpyxl.Workbook
+        Alignment = openpyxl_styles.Alignment
+        Font = openpyxl_styles.Font
+        PatternFill = openpyxl_styles.PatternFill
+        get_column_letter = openpyxl_utils.get_column_letter
     except ImportError as exc:
         raise RuntimeError(
-            "The Word document package is not installed. Install it using "
-            "'python -m pip install python-docx'."
+            "The Excel workbook package is not installed. Install it using "
+            "'python -m pip install openpyxl'."
         ) from exc
 
     display = config["display"]
     separator = display["separator_character"] * display["separator_width"]
-    document = Document()
-    document.add_heading(config["document_title"], level=1)
-    document.add_paragraph(f"{config['prepared_by_label']}: {config['prepared_by']}")
-    document.add_paragraph(f"{config['date_label']}: {date.today()}")
-    document.add_paragraph(f"{display['source_label']}: {pdf_path.name}")
-    document.add_heading(config["analysis_heading"], level=2)
-    document.add_paragraph(ai_text)
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Workout"
 
-    table = document.add_table(rows=1, cols=2)
-    table.style = config["table_style"]
-    table.rows[0].cells[0].text = config["table_item_heading"]
-    table.rows[0].cells[1].text = config["table_details_heading"]
-    source_row = table.add_row().cells
-    source_row[0].text = display["source_label"]
-    source_row[1].text = str(pdf_path)
+    title_fill = PatternFill("solid", fgColor="1F4E78")
+    header_fill = PatternFill("solid", fgColor="D9EAF7")
+
+    worksheet["A1"] = config["document_title"]
+    worksheet["A1"].font = Font(size=16, bold=True, color="FFFFFF")
+    worksheet["A1"].fill = title_fill
+    worksheet.merge_cells("A1:B1")
+
+    metadata = [
+        (config["prepared_by_label"], config["prepared_by"]),
+        (config["date_label"], str(date.today())),
+        (display["source_label"], str(pdf_path)),
+    ]
+    for row_number, (label, value) in enumerate(metadata, start=2):
+        worksheet.cell(row=row_number, column=1, value=label)
+        worksheet.cell(row=row_number, column=2, value=value)
+        worksheet.cell(row=row_number, column=1).font = Font(bold=True)
+        worksheet.cell(row=row_number, column=1).fill = header_fill
+
+    analysis_row = len(metadata) + 3
+    worksheet.cell(row=analysis_row, column=1, value=config["analysis_heading"])
+    worksheet.cell(row=analysis_row, column=1).font = Font(size=12, bold=True)
+    worksheet.cell(row=analysis_row, column=1).fill = title_fill
+    worksheet.merge_cells(
+        start_row=analysis_row,
+        start_column=1,
+        end_row=analysis_row,
+        end_column=2,
+    )
+
+    worksheet.cell(row=analysis_row + 1, column=1, value=ai_text)
+    worksheet.merge_cells(
+        start_row=analysis_row + 1,
+        start_column=1,
+        end_row=analysis_row + 1,
+        end_column=2,
+    )
+    worksheet.cell(row=analysis_row + 1, column=1).alignment = Alignment(
+        wrap_text=True,
+        vertical="top",
+    )
+
+    source_sheet = workbook.create_sheet("Extracted PDF")
+    source_sheet.append([config["table_item_heading"], config["table_details_heading"]])
+    source_sheet["A1"].font = Font(bold=True)
+    source_sheet["B1"].font = Font(bold=True)
+    source_sheet["A1"].fill = header_fill
+    source_sheet["B1"].fill = header_fill
+    for page_number, page_text in enumerate(page_texts, start=1):
+        source_sheet.append([
+            display["page_heading"].format(page=page_number),
+            page_text,
+        ])
+
+    for sheet in (worksheet, source_sheet):
+        sheet.freeze_panes = "A2"
+        sheet.column_dimensions["A"].width = 24
+        sheet.column_dimensions["B"].width = 100
+        for row in sheet.iter_rows():
+            for cell in row:
+                cell.alignment = Alignment(
+                    wrap_text=True,
+                    vertical="top",
+                )
+        for column in range(1, sheet.max_column + 1):
+            sheet.column_dimensions[get_column_letter(column)].width = min(
+                sheet.column_dimensions[get_column_letter(column)].width or 24,
+                100,
+            )
 
     output_directory = config["output_directory"]
     if output_directory:
@@ -264,15 +333,15 @@ def create_report(
         )
 
     output_path = output_folder / config["output_filename"]
-    document.save(output_path)
-    print(f"Document saved to: {output_path}")
+    workbook.save(output_path)
+    print(f"Workbook saved to: {output_path}")
     print(separator)
     return output_path
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Extract PDF text and create a Word report."
+        description="Extract PDF text and create an Excel workout report."
     )
     parser.add_argument(
         "pdf",
@@ -312,7 +381,7 @@ def main() -> int:
     ai_text = get_ai_summary(config, document_text)
     print(f"\n{display['ai_heading']}:\n{ai_text}")
     print(separator)
-    create_report(config, pdf_path, ai_text)
+    create_report(config, pdf_path, ai_text, page_texts)
     return 0
 
 
