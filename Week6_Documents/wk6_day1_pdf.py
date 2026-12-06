@@ -49,12 +49,15 @@ HTML_TEMPLATE = """
 <body>
     <main>
         <h1>Analyze a PDF</h1>
-        <p>Upload a PDF to extract its text and analyze the process for removing a
-           member or leader. The result downloads as a Word document.</p>
+        <p>Select a PDF from your device, enter analysis instructions, and download
+           the result as a Word document.</p>
         {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
         <form method="post" enctype="multipart/form-data">
             <label for="pdf">PDF document</label>
             <input id="pdf" name="pdf" type="file" accept=".pdf,application/pdf" required>
+            <label for="instruction">Analysis instructions</label>
+            <textarea id="instruction" name="instruction" rows="5"
+                placeholder="Tell the AI what to analyze in this document." required></textarea>
             <button type="submit">Analyze and download</button>
         </form>
     </main>
@@ -63,18 +66,10 @@ HTML_TEMPLATE = """
 """
 
 
-def resolve_pdf_path(pdf_argument: Path | None, parser: argparse.ArgumentParser) -> Path:
-    filename = "CONSTITUTION_MAUTUMA_ONE_NEW.pdf"
-    candidates = ([pdf_argument.expanduser()] if pdf_argument else []) + [
-        Path(__file__).with_name(filename),
-        Path.home() / "OneDrive" / "Desktop" / "Mautuma" / filename,
-    ]
-    pdf_path = next((path for path in candidates if path.is_file()), None)
-
-    if pdf_path is None:
-        searched = ", ".join(str(path) for path in candidates)
-        parser.error(f"PDF file not found. Searched: {searched}")
-
+def resolve_pdf_path(pdf_argument: Path, parser: argparse.ArgumentParser) -> Path:
+    pdf_path = pdf_argument.expanduser()
+    if not pdf_path.is_file():
+        parser.error(f"PDF file not found: {pdf_path}")
     return pdf_path
 
 
@@ -83,7 +78,7 @@ def extract_pdf_pages(pdf_source: Path | BinaryIO) -> list[str]:
     return [page.extract_text() or "" for page in reader.pages]
 
 
-def analyze_document(document_text: str) -> str:
+def analyze_document(document_text: str, instruction: str) -> str:
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         raise RuntimeError(
@@ -99,9 +94,8 @@ def analyze_document(document_text: str) -> str:
             {
                 "role": "user",
                 "content": (
-                    "Analyze the process for removing a member and a leader. "
-                    "Summarize the relevant steps and requirements, and clearly "
-                    "distinguish the two processes:\n\n"
+                    f"Analysis instructions:\n{instruction.strip()}\n\n"
+                    "Document text:\n"
                     f"{document_text[:12000]}"
                 ),
             }
@@ -153,6 +147,12 @@ def home():
             HTML_TEMPLATE, error="The uploaded file must have a .pdf extension."
         ), 400
 
+    instruction = request.form.get("instruction", "").strip()
+    if not instruction:
+        return render_template_string(
+            HTML_TEMPLATE, error="Enter instructions for analyzing the PDF."
+        ), 400
+
     try:
         pages = extract_pdf_pages(pdf_upload.stream)
     except (EmptyFileError, FileNotDecryptedError, PdfReadError, ValueError) as exc:
@@ -177,7 +177,7 @@ def home():
         ), 503
 
     try:
-        analysis = analyze_document(document_text)
+        analysis = analyze_document(document_text, instruction)
     except anthropic.APIError:
         logger.exception("AI provider request failed for %r", pdf_upload.filename)
         return render_template_string(
@@ -220,7 +220,12 @@ def main() -> None:
         sys.stdout.reconfigure(errors="replace")
 
     parser = argparse.ArgumentParser(description="Read and analyze a PDF")
-    parser.add_argument("pdf", nargs="?", type=Path, help="Path to the PDF file")
+    parser.add_argument("pdf", type=Path, help="Path to the PDF file")
+    parser.add_argument(
+        "--instruction",
+        required=True,
+        help="Instructions for analyzing the PDF",
+    )
     args = parser.parse_args()
 
     pdf_path = resolve_pdf_path(args.pdf, parser)
@@ -235,7 +240,7 @@ def main() -> None:
             print(SEPARATOR)
 
     try:
-        analysis = analyze_document(document_text)
+        analysis = analyze_document(document_text, args.instruction)
     except RuntimeError as exc:
         analysis = f"AI extraction was not generated: {exc}"
         print("\n" + analysis)
@@ -244,7 +249,7 @@ def main() -> None:
     print(SEPARATOR)
 
     report = create_analysis_report(pdf_path.name, analysis)
-    output_path = pdf_path.parent / "CONSTITUTION_MAUTUMA_ONE_EDIT.docx"
+    output_path = pdf_path.with_name(f"{pdf_path.stem}_analysis.docx")
     output_path.write_bytes(report.getvalue())
     print(f"Document saved to: {output_path}")
     print(SEPARATOR)

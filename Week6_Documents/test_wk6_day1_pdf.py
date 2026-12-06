@@ -3,7 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 SCRIPT_PATH = Path(__file__).with_name("wk6_day1_pdf.py")
@@ -24,6 +24,7 @@ class PdfUploadTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'enctype="multipart/form-data"', response.data)
         self.assertIn(b'name="pdf"', response.data)
+        self.assertIn(b'name="instruction"', response.data)
 
     def test_rejects_non_pdf_upload(self) -> None:
         response = self.client.post(
@@ -37,7 +38,10 @@ class PdfUploadTests(unittest.TestCase):
     def test_rejects_malformed_pdf_upload(self) -> None:
         response = self.client.post(
             "/",
-            data={"pdf": (BytesIO(b"not a PDF document"), "broken.pdf")},
+            data={
+                "pdf": (BytesIO(b"not a PDF document"), "broken.pdf"),
+                "instruction": "Summarize this document.",
+            },
         )
 
         self.assertEqual(response.status_code, 400)
@@ -57,13 +61,19 @@ class PdfUploadTests(unittest.TestCase):
                 wk6_day1_pdf,
                 "analyze_document",
                 return_value="Analysis of the source document.",
-            ),
+            ) as analyze_document,
         ):
             response = self.client.post(
                 "/",
-                data={"pdf": (BytesIO(b"%PDF-test"), "constitution.pdf")},
+                data={
+                    "pdf": (BytesIO(b"%PDF-test"), "constitution.pdf"),
+                    "instruction": "Summarize member removal steps.",
+                },
             )
 
+        analyze_document.assert_called_once_with(
+            "PDF source text", "Summarize member removal steps."
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.mimetype,
@@ -91,11 +101,46 @@ class PdfUploadTests(unittest.TestCase):
         ):
             response = self.client.post(
                 "/",
-                data={"pdf": (BytesIO(b"%PDF-test"), "constitution.pdf")},
+                data={
+                    "pdf": (BytesIO(b"%PDF-test"), "constitution.pdf"),
+                    "instruction": "Summarize this document.",
+                },
             )
 
         self.assertEqual(response.status_code, 503)
         self.assertIn(b"ANTHROPIC_API_KEY", response.data)
+
+    def test_requires_analysis_instructions(self) -> None:
+        response = self.client.post(
+            "/",
+            data={"pdf": (BytesIO(b"%PDF-test"), "document.pdf")},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Enter instructions", response.data)
+
+    def test_analysis_uses_instruction_from_dashboard(self) -> None:
+        create_message = Mock(
+            return_value=SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="Analysis result")]
+            )
+        )
+        client = SimpleNamespace(
+            messages=SimpleNamespace(create=create_message)
+        )
+        with (
+            patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"}),
+            patch.object(wk6_day1_pdf.anthropic, "Anthropic", return_value=client),
+        ):
+            result = wk6_day1_pdf.analyze_document(
+                "Source PDF contents", "List the important dates."
+            )
+
+        self.assertEqual(result, "Analysis result")
+        prompt = create_message.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("List the important dates.", prompt)
+        self.assertIn("Source PDF contents", prompt)
+        self.assertNotIn("removing a member", prompt)
 
 
 if __name__ == "__main__":

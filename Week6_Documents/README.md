@@ -1,9 +1,9 @@
 # PDF Analysis App
 
-`wk6_day1_pdf.py`
-The app accepts PDFs up to 16 MB and downloads the analysis as a Word document.
-It uses the `ANTHROPIC_API_KEY` environment variable and does not save uploaded
-PDFs to disk.
+The dashboard lets you choose a PDF from your device, enter analysis instructions,
+and download the result as a Word document. It accepts PDFs up to 16 MB and does
+not save uploaded PDFs to disk. The command-line mode requires an explicit PDF
+path and `--instruction`.
 
 ## Run locally
 
@@ -13,6 +13,13 @@ in your environment. Start the development server with:
 ```powershell
 python -m pip install -r requirements.txt
 python -m flask --app wk6_day1_pdf run
+```
+
+On the dashboard, choose the PDF and enter what the AI should analyze. For CLI
+use, pass both the file path and instruction:
+
+```powershell
+python wk6_day1_pdf.py "C:\path\to\file.pdf" --instruction "Summarize the key points."
 ```
 
 ## Deploy to Render
