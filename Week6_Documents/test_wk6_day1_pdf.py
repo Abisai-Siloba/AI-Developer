@@ -47,7 +47,7 @@ class PdfUploadTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"could not be read as a PDF", response.data)
 
-    def test_pdf_upload_returns_downloadable_analysis_document(self) -> None:
+    def test_pdf_upload_previews_analysis_before_download(self) -> None:
         with (
             patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"}),
             patch.object(
@@ -75,18 +75,43 @@ class PdfUploadTests(unittest.TestCase):
             "PDF source text", "Summarize member removal steps."
         )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/html")
+        self.assertNotIn("Content-Disposition", response.headers)
+        self.assertIn(b"Analysis preview", response.data)
+        self.assertIn(b"Analysis of the source document.", response.data)
+        self.assertIn(b'name="analysis"', response.data)
+
+        download_response = self.client.post(
+            "/download",
+            data={
+                "pdf_name": "constitution.pdf",
+                "analysis": "Analysis of the source document.",
+            },
+        )
+        self.assertEqual(download_response.status_code, 200)
         self.assertEqual(
-            response.mimetype,
+            download_response.mimetype,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
-        self.assertIn("constitution_analysis.docx", response.headers["Content-Disposition"])
-
+        self.assertIn(
+            "constitution_analysis.docx",
+            download_response.headers["Content-Disposition"],
+        )
         from docx import Document
 
-        report = Document(BytesIO(response.data))
+        report = Document(BytesIO(download_response.data))
         report_text = "\n".join(paragraph.text for paragraph in report.paragraphs)
         self.assertIn("Source PDF: constitution.pdf", report_text)
         self.assertIn("Analysis of the source document.", report_text)
+
+    def test_download_rejects_missing_analysis(self) -> None:
+        response = self.client.post(
+            "/download",
+            data={"pdf_name": "document.pdf", "analysis": ""},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"download request is incomplete", response.data)
 
     def test_upload_explains_when_ai_key_is_missing(self) -> None:
         with (

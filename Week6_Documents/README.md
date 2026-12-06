@@ -1,9 +1,9 @@
 # PDF Analysis App
 
 The dashboard lets you choose a PDF from your device, enter analysis instructions,
-and download the result as a Word document. It accepts PDFs up to 16 MB and does
-not save uploaded PDFs to disk. The command-line mode requires an explicit PDF
-path and `--instruction`.
+preview the generated analysis, and then download it as a Word document. It
+accepts PDFs up to 16 MB and does not save uploaded PDFs to disk. The command-line
+mode requires an explicit PDF path and `--instruction`.
 
 ## Run locally
 

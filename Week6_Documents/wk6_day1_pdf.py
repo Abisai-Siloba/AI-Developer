@@ -44,6 +44,8 @@ HTML_TEMPLATE = """
         button { width: fit-content; padding: 11px 18px; border: 0; border-radius: 6px;
                  background: #2563eb; color: white; font-size: 1rem; cursor: pointer; }
         .error { padding: 12px; border-radius: 6px; background: #fee2e2; color: #991b1b; }
+        .preview { padding: 16px; border: 1px solid #e5e7eb; border-radius: 6px;
+                   background: #f9fafb; white-space: pre-wrap; overflow-wrap: anywhere; }
     </style>
 </head>
 <body>
@@ -58,8 +60,20 @@ HTML_TEMPLATE = """
             <label for="instruction">Analysis instructions</label>
             <textarea id="instruction" name="instruction" rows="5"
                 placeholder="Tell the AI what to analyze in this document." required></textarea>
-            <button type="submit">Analyze and download</button>
+            <button type="submit">Analyze PDF</button>
         </form>
+        {% if analysis %}
+            <section aria-labelledby="preview-title">
+                <h2 id="preview-title">Analysis preview</h2>
+                <p><strong>Source PDF:</strong> {{ pdf_name }}</p>
+                <div class="preview">{{ analysis }}</div>
+                <form method="post" action="{{ url_for('download_analysis') }}">
+                    <input type="hidden" name="pdf_name" value="{{ pdf_name }}">
+                    <input type="hidden" name="analysis" value="{{ analysis }}">
+                    <button type="submit">Download analysis</button>
+                </form>
+            </section>
+        {% endif %}
     </main>
 </body>
 </html>
@@ -124,7 +138,7 @@ def create_analysis_report(pdf_name: str, analysis: str) -> BytesIO:
     doc.add_heading("PDF Analysis", level=1)
     doc.add_paragraph(f"Prepared: {date.today()}")
     doc.add_paragraph(f"Source PDF: {pdf_name}")
-    doc.add_heading("Removal of a member and a leader", level=2)
+    doc.add_heading("Analysis", level=2)
     doc.add_paragraph(analysis)
     output = BytesIO()
     doc.save(output)
@@ -135,7 +149,9 @@ def create_analysis_report(pdf_name: str, analysis: str) -> BytesIO:
 @app.route("/", methods=["GET", "POST"])
 def home():
     if request.method == "GET":
-        return render_template_string(HTML_TEMPLATE, error=None)
+        return render_template_string(
+            HTML_TEMPLATE, error=None, analysis=None, pdf_name=None
+        )
 
     pdf_upload = request.files.get("pdf")
     if pdf_upload is None or not pdf_upload.filename:
@@ -188,15 +204,30 @@ def home():
         logger.error("PDF analysis failed: %s", exc)
         return render_template_string(HTML_TEMPLATE, error=str(exc)), 500
 
+    return render_template_string(
+        HTML_TEMPLATE,
+        error=None,
+        analysis=analysis,
+        pdf_name=pdf_upload.filename,
+    )
+
+
+@app.route("/download", methods=["POST"])
+def download_analysis():
+    pdf_name = secure_filename(request.form.get("pdf_name", "").strip())
+    analysis = request.form.get("analysis", "").strip()
+    if not pdf_name or Path(pdf_name).suffix.lower() != ".pdf" or not analysis:
+        return render_template_string(
+            HTML_TEMPLATE, error="The analysis download request is incomplete."
+        ), 400
+
     try:
-        report = create_analysis_report(pdf_upload.filename, analysis)
+        report = create_analysis_report(pdf_name, analysis)
     except RuntimeError as exc:
         logger.error("Could not create analysis document: %s", exc)
-        return render_template_string(
-            HTML_TEMPLATE, error=str(exc)
-        ), 500
+        return render_template_string(HTML_TEMPLATE, error=str(exc)), 500
 
-    safe_stem = Path(secure_filename(pdf_upload.filename)).stem or "document"
+    safe_stem = Path(pdf_name).stem or "document"
     return send_file(
         report,
         mimetype=(
