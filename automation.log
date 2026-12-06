@@ -193,3 +193,10 @@
 2026-11-27 23:46:48,063 | Press CTRL+C to quit
 2026-11-28 00:24:02,721 | Pipeline started: test topic
 2026-11-28 00:24:02,724 | Pipeline completed OK; content package saved to C:\Users\User\AppData\Local\Temp\tmp9cabphrs\content_package.txt
+2026-12-06 19:36:11,345 | invalid pdf header: b'not a'
+2026-12-06 19:36:11,346 | EOF marker not found
+2026-12-06 19:36:11,346 | Rejected invalid PDF upload 'broken.pdf': Stream has ended unexpectedly
+2026-12-06 19:36:11,532 | Pipeline started: Market research
+2026-12-06 19:36:11,533 | Pipeline completed OK
+2026-12-06 19:36:11,564 | Pipeline started: test topic
+2026-12-06 19:36:11,565 | Pipeline completed OK; content package saved to C:\Users\User\AppData\Local\Temp\tmpceudjde7\content_package.txt

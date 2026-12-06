@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: pdf-analysis
+    runtime: python
+    plan: free
+    rootDir: Week6_Documents
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn wk6_day1_pdf:app
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
