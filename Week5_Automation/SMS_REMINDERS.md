@@ -8,7 +8,10 @@ after the requested time.
 
 ## Configure GitHub Actions
 
-1. Add these repository Actions secrets in GitHub:
+1. Keep both reminder messages in `sms_messages.json` and include the
+   `{name}` placeholder where the member's name should appear. The script sends
+   each contact a personalized message.
+2. Add these repository Actions secrets in GitHub:
    - `SMS_USERNAME`
    - `SMS_API_KEY`
    - `SMS_SENDER_ID` (optional)
@@ -17,9 +20,9 @@ after the requested time.
      file.
    If the provider explicitly rejects a configured sender ID, the script retries
    once without it, provided no recipient was already accepted.
-2. Push the workflow to the repository's default branch. Scheduled workflows
+3. Push the workflow to the repository's default branch. Scheduled workflows
    only run from the default branch.
-3. To test manually, open **Actions → Scheduled SMS Reminders → Run workflow**
+4. To test manually, open **Actions → Scheduled SMS Reminders → Run workflow**
    and select either `meeting` or `contribution`.
 
 The schedule is configured by the UTC cron expressions in

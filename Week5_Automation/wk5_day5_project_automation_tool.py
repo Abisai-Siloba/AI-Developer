@@ -146,6 +146,10 @@ def load_messages(path=MESSAGES_FILE):
         message = messages[key]
         if not isinstance(message, str) or not message.strip():
             raise ValueError(f"{path}: '{key}' message must be a non-empty string.")
+        if "{name}" not in message:
+            raise ValueError(
+                f"{path}: '{key}' message must include the '{{name}}' placeholder."
+            )
         cleaned_messages[key] = message.strip()
     return cleaned_messages
 
@@ -209,11 +213,8 @@ def load_credentials():
     return username, api_key, sender_id
 
 
-def send_reminder(message):
-    contacts = load_contacts()
-    username, api_key, sender_id = load_credentials()
-    africastalking.initialize(username, api_key)
-    recipients = [contact["phone"] for contact in contacts]
+def send_sms_to_recipient(message, recipient, sender_id):
+    recipients = [recipient]
     sender_id_fallback = False
 
     try:
@@ -243,7 +244,7 @@ def send_reminder(message):
         sender_id_fallback = True
 
     if sender_id and not sender_id_fallback:
-        rejection_reason = provider_sender_id_rejection(response, len(contacts))
+        rejection_reason = provider_sender_id_rejection(response, len(recipients))
         if rejection_reason:
             response = decode_provider_response(
                 send_without_sender_id(message, recipients, rejection_reason)
@@ -286,14 +287,7 @@ def send_reminder(message):
             "provider response field 'SMSMessageData.Recipients' "
             f"is {result_type}; expected a list.{provider_detail}"
         )
-    if len(recipient_results) != len(contacts):
-        missing_contacts = contacts[len(recipient_results) :]
-        missing_names = ", ".join(contact["name"] for contact in missing_contacts)
-        count_detail = (
-            f" Missing results for: {missing_names}."
-            if missing_names
-            else ""
-        )
+    if len(recipient_results) != 1:
         returned_details = []
         for index, result in enumerate(recipient_results):
             if not isinstance(result, dict):
@@ -301,11 +295,6 @@ def send_reminder(message):
                     f"result {index + 1}: invalid ({type(result).__name__})"
                 )
                 continue
-            contact_name = (
-                contacts[index]["name"]
-                if index < len(contacts)
-                else f"extra result {index + 1}"
-            )
             status = result.get("status")
             detail = (
                 status if isinstance(status, str) and status else "unknown status"
@@ -316,7 +305,7 @@ def send_reminder(message):
             reason = result.get("message")
             if isinstance(reason, str) and reason.strip():
                 detail += f": {reason.strip()}"
-            returned_details.append(f"{contact_name}: {detail}")
+            returned_details.append(f"result {index + 1}: {detail}")
         results_detail = (
             f" Returned results: {'; '.join(returned_details)}."
             if returned_details
@@ -324,18 +313,15 @@ def send_reminder(message):
         )
         raise SMSDeliveryError(
             f"provider returned {len(recipient_results)} recipient result(s) "
-            f"for {len(contacts)} contact(s).{count_detail}"
+            "for 1 recipient."
             f"{results_detail}{provider_detail}"
         )
 
     failures = []
-    for contact, result in zip(contacts, recipient_results):
-        if not isinstance(result, dict):
-            failures.append(
-                f"{contact['name']}: invalid recipient result "
-                f"({type(result).__name__})"
-            )
-            continue
+    result = recipient_results[0]
+    if not isinstance(result, dict):
+        failures.append(f"invalid recipient result ({type(result).__name__})")
+    else:
         status = result.get("status")
         if not isinstance(status, str) or status.casefold() != "success":
             status = status or "unknown status"
@@ -345,13 +331,48 @@ def send_reminder(message):
             provider_reason = result.get("message")
             if isinstance(provider_reason, str) and provider_reason.strip():
                 status = f"{status}: {provider_reason.strip()}"
-            failures.append(f"{contact['name']}: {status}")
+            failures.append(status)
     if failures:
         raise SMSDeliveryError(
-            "provider did not accept SMS for: " + "; ".join(failures)
+            "provider did not accept SMS: " + "; ".join(failures)
         )
 
-    print(f"SMS accepted for {len(contacts)} member(s).")
+    return sender_id_fallback
+
+
+def send_reminder(message_template):
+    if "{name}" not in message_template:
+        raise ValueError(
+            "Reminder message template must include the '{name}' placeholder."
+        )
+
+    contacts = load_contacts()
+    username, api_key, sender_id = load_credentials()
+    africastalking.initialize(username, api_key)
+
+    failures = []
+    sent_count = 0
+    for contact in contacts:
+        personalized_message = message_template.replace("{name}", contact["name"])
+        try:
+            sender_id_fallback = send_sms_to_recipient(
+                personalized_message,
+                contact["phone"],
+                sender_id,
+            )
+        except SMSDeliveryError as exc:
+            failures.append(f"{contact['name']}: {exc}")
+            continue
+
+        sent_count += 1
+        if sender_id_fallback:
+            sender_id = None
+
+    if failures:
+        raise SMSDeliveryError(
+            "SMS delivery failed for: " + "; ".join(failures)
+        )
+    print(f"SMS accepted for {sent_count} member(s).")
 
 
 def main(argv=None):

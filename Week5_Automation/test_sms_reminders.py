@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import wk5_day5_project_automation_tool as reminders
 
@@ -63,40 +63,45 @@ class MessageFileTests(unittest.TestCase):
     def test_loads_both_message_bodies_from_json(self):
         path = self.write_messages(
             {
-                "meeting": "Weekly reminder",
-                "contribution": "Monthly reminder",
+                "meeting": "Dear {name}, weekly reminder",
+                "contribution": "Dear {name}, monthly reminder",
             }
         )
 
         self.assertEqual(
             reminders.load_messages(path),
             {
-                "meeting": "Weekly reminder",
-                "contribution": "Monthly reminder",
+                "meeting": "Dear {name}, weekly reminder",
+                "contribution": "Dear {name}, monthly reminder",
             },
         )
 
     def test_rejects_missing_or_empty_message(self):
         missing = self.write_messages({"meeting": "Weekly reminder"})
         empty = self.write_messages(
-            {"meeting": "Weekly reminder", "contribution": " "}
+            {"meeting": "Dear {name}, weekly reminder", "contribution": " "}
+        )
+        missing_name = self.write_messages(
+            {"meeting": "Weekly reminder", "contribution": "Monthly reminder"}
         )
 
         with self.assertRaisesRegex(ValueError, "missing message"):
             reminders.load_messages(missing)
         with self.assertRaisesRegex(ValueError, "non-empty string"):
             reminders.load_messages(empty)
+        with self.assertRaisesRegex(ValueError, "placeholder"):
+            reminders.load_messages(missing_name)
 
     def test_default_file_contains_both_reminder_texts(self):
         self.assertEqual(
             reminders.load_messages(),
             {
                 "meeting": (
-                    "dear member, will be having our weekly meeting tomorrow "
+                    "Dear {name}, Will be having our weekly meeting tomorrow "
                     "saturday at 8:00pm, kindly keep time"
                 ),
                 "contribution": (
-                    "dear member, kindly remember to pay your monthly contribution "
+                    "Dear {name}, Kindly remember to pay your monthly contribution "
                     "to keep your membership active"
                 ),
             },
@@ -147,21 +152,27 @@ class SendingTests(unittest.TestCase):
         self, sms_service, _initialize, load_contacts, _credentials
     ):
         load_contacts.return_value = self.contacts
-        sms_service.send.return_value = {
-            "SMSMessageData": {
-                "Recipients": [
-                    {"status": "Success"},
-                    {"status": "Success"},
-                ]
-            }
-        }
+        sms_service.send.side_effect = [
+            {"SMSMessageData": {"Recipients": [{"status": "Success"}]}},
+            {"SMSMessageData": {"Recipients": [{"status": "Success"}]}},
+        ]
 
-        reminders.send_reminder("Weekly meeting message")
+        reminders.send_reminder("Dear {name}, weekly meeting message")
 
-        sms_service.send.assert_called_once_with(
-            "Weekly meeting message",
-            ["+254712345678", "+254722345678"],
-            sender_id=None,
+        self.assertEqual(
+            sms_service.send.call_args_list,
+            [
+                call(
+                    "Dear Amina, weekly meeting message",
+                    ["+254712345678"],
+                    sender_id=None,
+                ),
+                call(
+                    "Dear Brian, weekly meeting message",
+                    ["+254722345678"],
+                    sender_id=None,
+                ),
+            ],
         )
 
     @patch.object(reminders, "load_credentials", return_value=("sandbox", "key", None))
@@ -172,21 +183,18 @@ class SendingTests(unittest.TestCase):
         self, sms_service, _initialize, load_contacts, _credentials
     ):
         load_contacts.return_value = self.contacts
-        sms_service.send.return_value = json.dumps(
-            {
-                "SMSMessageData": {
-                    "Message": "Sent to 2/2",
-                    "Recipients": [
-                        {"status": "Success"},
-                        {"status": "Success"},
-                    ],
-                }
-            }
-        )
+        sms_service.send.side_effect = [
+            json.dumps(
+                {"SMSMessageData": {"Recipients": [{"status": "Success"}]}}
+            ),
+            json.dumps(
+                {"SMSMessageData": {"Recipients": [{"status": "Success"}]}}
+            ),
+        ]
 
-        reminders.send_reminder("Weekly meeting message")
+        reminders.send_reminder("Dear {name}, weekly meeting message")
 
-        sms_service.send.assert_called_once()
+        self.assertEqual(sms_service.send.call_count, 2)
 
     @patch.object(reminders, "load_credentials", return_value=("sandbox", "key", None))
     @patch.object(reminders, "load_contacts")
@@ -195,7 +203,7 @@ class SendingTests(unittest.TestCase):
     def test_reports_provider_message_when_result_count_mismatches(
         self, sms_service, _initialize, load_contacts, _credentials
     ):
-        load_contacts.return_value = self.contacts
+        load_contacts.return_value = self.contacts[:1]
         sms_service.send.return_value = {
             "SMSMessageData": {
                 "Message": "Sender ID rejected",
@@ -205,10 +213,10 @@ class SendingTests(unittest.TestCase):
 
         with self.assertRaisesRegex(
             reminders.SMSDeliveryError,
-            "0 recipient result\\(s\\) for 2 contact\\(s\\).*"
-            "Missing results for: Amina, Brian.*Sender ID rejected",
+            "Amina: provider returned 0 recipient result\\(s\\) for 1 recipient\\."
+            " Provider message: Sender ID rejected",
         ):
-            reminders.send_reminder("Weekly meeting message")
+            reminders.send_reminder("Dear {name}, weekly meeting message")
 
     @patch.object(reminders, "load_credentials", return_value=("sandbox", "key", None))
     @patch.object(reminders, "load_contacts")
@@ -218,24 +226,27 @@ class SendingTests(unittest.TestCase):
         self, sms_service, _initialize, load_contacts, _credentials
     ):
         load_contacts.return_value = self.contacts
-        sms_service.send.return_value = {
-            "SMSMessageData": {
-                "Recipients": [
-                    {"status": "Success"},
-                    {
-                        "status": "Invalid Number",
-                        "statusCode": 400,
-                        "message": "Sender ID rejected",
-                    },
-                ]
-            }
-        }
+        sms_service.send.side_effect = [
+            {"SMSMessageData": {"Recipients": [{"status": "Success"}]}},
+            {
+                "SMSMessageData": {
+                    "Recipients": [
+                        {
+                            "status": "Invalid Number",
+                            "statusCode": 400,
+                            "message": "Number rejected",
+                        }
+                    ]
+                }
+            },
+        ]
 
         with self.assertRaisesRegex(
             reminders.SMSDeliveryError,
-            "Brian: Invalid Number \\(provider code 400\\): Sender ID rejected",
+            "Brian: provider did not accept SMS: "
+            "Invalid Number \\(provider code 400\\): Number rejected",
         ):
-            reminders.send_reminder("Monthly contribution message")
+            reminders.send_reminder("Dear {name}, monthly contribution message")
 
     @patch.object(
         reminders, "load_credentials", return_value=("sandbox", "key", "invalid-id")
@@ -254,23 +265,28 @@ class SendingTests(unittest.TestCase):
                     "Recipients": [],
                 }
             },
+            {"SMSMessageData": {"Recipients": [{"status": "Success"}]}},
             {
                 "SMSMessageData": {
-                    "Recipients": [
-                        {"status": "Success"},
-                        {"status": "Success"},
-                    ]
+                    "Recipients": [{"status": "Success"}]
                 }
             },
         ]
 
-        reminders.send_reminder("Weekly meeting message")
+        reminders.send_reminder("Dear {name}, weekly meeting message")
 
-        self.assertEqual(sms_service.send.call_count, 2)
+        self.assertEqual(sms_service.send.call_count, 3)
         self.assertEqual(
             sms_service.send.call_args_list[0][1]["sender_id"], "invalid-id"
         )
         self.assertIsNone(sms_service.send.call_args_list[1][1]["sender_id"])
+        self.assertEqual(
+            sms_service.send.call_args_list[2][0][0],
+            "Dear Brian, weekly meeting message",
+        )
+        self.assertEqual(
+            sms_service.send.call_args_list[2][1]["sender_id"], None
+        )
 
     @patch.object(
         reminders, "load_credentials", return_value=("sandbox", "key", "invalid-id")
@@ -284,19 +300,17 @@ class SendingTests(unittest.TestCase):
         load_contacts.return_value = self.contacts
         sms_service.send.side_effect = [
             reminders.AfricasTalkingException("Invalid sender ID"),
+            {"SMSMessageData": {"Recipients": [{"status": "Success"}]}},
             {
                 "SMSMessageData": {
-                    "Recipients": [
-                        {"status": "Success"},
-                        {"status": "Success"},
-                    ]
+                    "Recipients": [{"status": "Success"}]
                 }
             },
         ]
 
-        reminders.send_reminder("Weekly meeting message")
+        reminders.send_reminder("Dear {name}, weekly meeting message")
 
-        self.assertEqual(sms_service.send.call_count, 2)
+        self.assertEqual(sms_service.send.call_count, 3)
         self.assertIsNone(sms_service.send.call_args_list[1][1]["sender_id"])
 
     @patch.object(
@@ -308,19 +322,15 @@ class SendingTests(unittest.TestCase):
     def test_does_not_retry_sender_id_after_partial_acceptance(
         self, sms_service, _initialize, load_contacts, _credentials
     ):
-        load_contacts.return_value = self.contacts
+        load_contacts.return_value = self.contacts[:1]
         sms_service.send.return_value = {
             "SMSMessageData": {
                 "Message": "Sender ID invalid",
-                "Recipients": [
-                    {"status": "Success"},
-                    {"status": "Invalid Sender ID"},
-                ],
+                "Recipients": [{"status": "Success"}],
             }
         }
 
-        with self.assertRaisesRegex(reminders.SMSDeliveryError, "Brian"):
-            reminders.send_reminder("Weekly meeting message")
+        reminders.send_reminder("Dear {name}, weekly meeting message")
 
         sms_service.send.assert_called_once()
 

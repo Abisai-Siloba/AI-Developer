@@ -1,4 +1,4 @@
 {
-  "meeting": "Dear Member, Will be having our weekly meeting tomorrow saturday at 8:00pm, kindly keep time",
-  "contribution": "Dear Member, Kindly remember to pay your monthly contribution to keep your membership active"
+  "meeting": "Dear {name}, Will be having our weekly meeting tomorrow saturday at 8:00pm, kindly keep time",
+  "contribution": "Dear {name}, Kindly remember to pay your monthly contribution to keep your membership active"
 }
