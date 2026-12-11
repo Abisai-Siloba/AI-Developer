@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import africastalking
@@ -13,15 +14,117 @@ from africastalking.Service import AfricasTalkingException
 import requests
 from dotenv import load_dotenv
 
+
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-CONTACTS_FILE = PROJECT_DIR / "contacts.csv"
+SCRIPT_DIR = Path(__file__).resolve().parent
+CONTACTS_FILE = SCRIPT_DIR / "contacts.csv"
 ENV_FILE = PROJECT_DIR / ".env"
-MESSAGES_FILE = Path(__file__).resolve().parent / "sms_messages.json"
+MESSAGES_FILE = SCRIPT_DIR / "sms_messages.json"
+SMS_LOG_FILE = SCRIPT_DIR / "sms_run.log"
 PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
 
 
 class SMSDeliveryError(Exception):
     """An Africa's Talking SMS delivery error."""
+
+
+def log_sms_failure(reason):
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with SMS_LOG_FILE.open("a", encoding="utf-8") as log_file:
+        log_file.write(f"{timestamp} | SMS NOT SENT | {reason}\n")
+
+
+def is_sender_id_rejection(detail):
+    if not isinstance(detail, str):
+        return False
+    normalized = " ".join(re.sub(r"[^a-z0-9]+", " ", detail.casefold()).split())
+    mentions_sender_id = (
+        "sender id" in normalized
+        or "senderid" in normalized
+        or "sender name" in normalized
+    )
+    rejection_terms = (
+        "invalid",
+        "rejected",
+        "not registered",
+        "unregistered",
+        "unauthorized",
+        "not authorized",
+        "not allowed",
+        "not found",
+        "not associated",
+        "not configured",
+    )
+    return mentions_sender_id and any(term in normalized for term in rejection_terms)
+
+
+def provider_sender_id_rejection(response, expected_count):
+    if not isinstance(response, dict):
+        return None
+
+    sms_data = response.get("SMSMessageData")
+    recipients = sms_data.get("Recipients") if isinstance(sms_data, dict) else None
+    if isinstance(recipients, list) and any(
+        isinstance(result, dict)
+        and isinstance(result.get("status"), str)
+        and result["status"].casefold() == "success"
+        for result in recipients
+    ):
+        return None
+
+    for payload in (response, sms_data):
+        if not isinstance(payload, dict):
+            continue
+        for key in ("error", "errorMessage", "message", "Message"):
+            detail = payload.get(key)
+            if is_sender_id_rejection(detail):
+                return detail
+
+    if isinstance(recipients, list) and len(recipients) == expected_count:
+        details = []
+        for result in recipients:
+            if not isinstance(result, dict):
+                return None
+            detail = " ".join(
+                value
+                for value in (result.get("status"), result.get("message"))
+                if isinstance(value, str) and value
+            )
+            if not is_sender_id_rejection(detail):
+                return None
+            details.append(detail)
+        return "; ".join(details)
+    return None
+
+
+def decode_provider_response(response):
+    if isinstance(response, str):
+        try:
+            response = json.loads(response)
+        except json.JSONDecodeError as exc:
+            raise SMSDeliveryError(
+                f"provider returned invalid JSON text: {exc.msg} at character {exc.pos}."
+            ) from exc
+    if not isinstance(response, dict):
+        raise SMSDeliveryError(
+            f"provider returned {type(response).__name__}; expected a JSON object."
+        )
+    return response
+
+
+def send_without_sender_id(message, recipients, rejection_reason):
+    print(
+        f"Provider rejected SMS_SENDER_ID ({rejection_reason}); "
+        "retrying without it.",
+        file=sys.stderr,
+    )
+    try:
+        return africastalking.SMS.send(message, recipients, sender_id=None)
+    except (AfricasTalkingException, requests.RequestException) as exc:
+        raise SMSDeliveryError(
+            "provider request failed after retrying without SMS_SENDER_ID "
+            f"({rejection_reason}): {exc}"
+        ) from exc
 
 
 def load_messages(path=MESSAGES_FILE):
@@ -110,31 +213,138 @@ def send_reminder(message):
     contacts = load_contacts()
     username, api_key, sender_id = load_credentials()
     africastalking.initialize(username, api_key)
+    recipients = [contact["phone"] for contact in contacts]
+    sender_id_fallback = False
 
     try:
         response = africastalking.SMS.send(
             message,
-            [contact["phone"] for contact in contacts],
+            recipients,
             sender_id=sender_id,
         )
     except (AfricasTalkingException, requests.RequestException) as exc:
-        raise SMSDeliveryError(f"provider request failed: {exc}") from exc
+        if (
+            not sender_id
+            or not isinstance(exc, AfricasTalkingException)
+            or not is_sender_id_rejection(str(exc))
+        ):
+            raise SMSDeliveryError(f"provider request failed: {exc}") from exc
+        response = send_without_sender_id(message, recipients, str(exc))
+        sender_id_fallback = True
 
-    sms_data = response.get("SMSMessageData") if isinstance(response, dict) else None
-    recipient_results = (
-        sms_data.get("Recipients") if isinstance(sms_data, dict) else None
+    try:
+        response = decode_provider_response(response)
+    except SMSDeliveryError:
+        if not sender_id or sender_id_fallback or not is_sender_id_rejection(response):
+            raise
+        response = decode_provider_response(
+            send_without_sender_id(message, recipients, response)
+        )
+        sender_id_fallback = True
+
+    if sender_id and not sender_id_fallback:
+        rejection_reason = provider_sender_id_rejection(response, len(contacts))
+        if rejection_reason:
+            response = decode_provider_response(
+                send_without_sender_id(message, recipients, rejection_reason)
+            )
+            sender_id_fallback = True
+
+    sms_data = response.get("SMSMessageData")
+    if not isinstance(sms_data, dict):
+        provider_error = next(
+            (
+                response[key]
+                for key in ("error", "errorMessage", "message", "Message")
+                if isinstance(response.get(key), str) and response[key].strip()
+            ),
+            None,
+        )
+        detail = (
+            f" Provider error: {provider_error}"
+            if provider_error
+            else f" Response fields: {', '.join(sorted(response)) or '(none)'}."
+        )
+        raise SMSDeliveryError(
+            f"provider response is missing the 'SMSMessageData' object.{detail}"
+        )
+
+    provider_message = sms_data.get("Message")
+    provider_detail = (
+        f" Provider message: {provider_message.strip()}."
+        if isinstance(provider_message, str) and provider_message.strip()
+        else ""
     )
-    if (
-        not isinstance(recipient_results, list)
-        or len(recipient_results) != len(contacts)
-    ):
-        raise SMSDeliveryError("provider returned an unexpected recipient response.")
+    recipient_results = sms_data.get("Recipients")
+    if not isinstance(recipient_results, list):
+        result_type = (
+            type(recipient_results).__name__
+            if "Recipients" in sms_data
+            else "missing"
+        )
+        raise SMSDeliveryError(
+            "provider response field 'SMSMessageData.Recipients' "
+            f"is {result_type}; expected a list.{provider_detail}"
+        )
+    if len(recipient_results) != len(contacts):
+        missing_contacts = contacts[len(recipient_results) :]
+        missing_names = ", ".join(contact["name"] for contact in missing_contacts)
+        count_detail = (
+            f" Missing results for: {missing_names}."
+            if missing_names
+            else ""
+        )
+        returned_details = []
+        for index, result in enumerate(recipient_results):
+            if not isinstance(result, dict):
+                returned_details.append(
+                    f"result {index + 1}: invalid ({type(result).__name__})"
+                )
+                continue
+            contact_name = (
+                contacts[index]["name"]
+                if index < len(contacts)
+                else f"extra result {index + 1}"
+            )
+            status = result.get("status")
+            detail = (
+                status if isinstance(status, str) and status else "unknown status"
+            )
+            status_code = result.get("statusCode")
+            if status_code is not None:
+                detail += f" (provider code {status_code})"
+            reason = result.get("message")
+            if isinstance(reason, str) and reason.strip():
+                detail += f": {reason.strip()}"
+            returned_details.append(f"{contact_name}: {detail}")
+        results_detail = (
+            f" Returned results: {'; '.join(returned_details)}."
+            if returned_details
+            else ""
+        )
+        raise SMSDeliveryError(
+            f"provider returned {len(recipient_results)} recipient result(s) "
+            f"for {len(contacts)} contact(s).{count_detail}"
+            f"{results_detail}{provider_detail}"
+        )
 
     failures = []
     for contact, result in zip(contacts, recipient_results):
-        status = result.get("status") if isinstance(result, dict) else None
+        if not isinstance(result, dict):
+            failures.append(
+                f"{contact['name']}: invalid recipient result "
+                f"({type(result).__name__})"
+            )
+            continue
+        status = result.get("status")
         if not isinstance(status, str) or status.casefold() != "success":
             status = status or "unknown status"
+            status_code = result.get("statusCode")
+            if status_code is not None:
+                status = f"{status} (provider code {status_code})"
+            provider_reason = result.get("message")
+            if isinstance(provider_reason, str) and provider_reason.strip():
+                status = f"{status}: {provider_reason.strip()}"
             failures.append(f"{contact['name']}: {status}")
     if failures:
         raise SMSDeliveryError(
@@ -179,7 +389,16 @@ def main(argv=None):
         message_key = "meeting" if args.meeting else "contribution"
         send_reminder(messages[message_key])
     except (OSError, ValueError, SMSDeliveryError) as exc:
-        print(f"SMS reminder failed: {exc}", file=sys.stderr)
+        try:
+            log_sms_failure(exc)
+        except OSError as log_error:
+            print(
+                f"SMS reminder failed: {exc}\n"
+                f"Could not write SMS log ({SMS_LOG_FILE}): {log_error}",
+                file=sys.stderr,
+            )
+        else:
+            print(f"SMS reminder failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
 

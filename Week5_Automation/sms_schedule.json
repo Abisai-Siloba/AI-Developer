@@ -1,0 +1,12 @@
+{
+  "meeting": {
+    "frequency": "weekly",
+    "daysOfWeek": ["Friday"],
+    "time": "16:05"
+  },
+  "contribution": {
+    "frequency": "monthly",
+    "daysOfMonth": [5],
+    "time": "08:30"
+  }
+}

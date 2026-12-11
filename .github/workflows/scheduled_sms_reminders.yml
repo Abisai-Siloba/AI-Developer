@@ -1,0 +1,68 @@
+name: Scheduled SMS Reminders
+
+on:
+  schedule:
+    - cron: "40 12 * * 5"
+    - cron: "30 5 5 * *"
+  workflow_dispatch:
+    inputs:
+      reminder_type:
+        description: Select reminder to run manually
+        required: true
+        default: meeting
+        type: choice
+        options:
+          - meeting
+          - contribution
+
+permissions:
+  contents: read
+
+jobs:
+  send-sms:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install -r Week5_Automation/sms_requirements.txt
+
+      - name: Configure SMS contacts
+        env:
+          SMS_CONTACTS_CSV: ${{ secrets.SMS_CONTACTS_CSV }}
+        run: |
+          if [ -z "$SMS_CONTACTS_CSV" ]; then
+            echo "::error::Configure the SMS_CONTACTS_CSV repository secret."
+            exit 1
+          fi
+          printf '%s' "$SMS_CONTACTS_CSV" > Week5_Automation/contacts.csv
+
+      - name: Send meeting reminder
+        if: github.event.schedule == '40 12 * * 5' || (github.event_name == 'workflow_dispatch' && inputs.reminder_type == 'meeting')
+        env:
+          SMS_USERNAME: ${{ secrets.SMS_USERNAME }}
+          SMS_API_KEY: ${{ secrets.SMS_API_KEY }}
+          SMS_SENDER_ID: ${{ secrets.SMS_SENDER_ID }}
+        run: python Week5_Automation/wk5_day5_project_automation_tool.py --meeting
+
+      - name: Send contribution reminder
+        if: github.event.schedule == '30 5 5 * *' || (github.event_name == 'workflow_dispatch' && inputs.reminder_type == 'contribution')
+        env:
+          SMS_USERNAME: ${{ secrets.SMS_USERNAME }}
+          SMS_API_KEY: ${{ secrets.SMS_API_KEY }}
+          SMS_SENDER_ID: ${{ secrets.SMS_SENDER_ID }}
+        run: python Week5_Automation/wk5_day5_project_automation_tool.py --contribution
+
+      - name: Upload SMS failure log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sms-run-log-${{ github.run_id }}
+          path: Week5_Automation/sms_run.log
+          if-no-files-found: ignore
