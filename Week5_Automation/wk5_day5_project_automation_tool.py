@@ -6,7 +6,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import africastalking
@@ -22,6 +22,17 @@ ENV_FILE = PROJECT_DIR / ".env"
 MESSAGES_FILE = SCRIPT_DIR / "sms_messages.json"
 SMS_LOG_FILE = SCRIPT_DIR / "sms_run.log"
 PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
+SCHEDULE_TIME_ZONE = "Africa/Nairobi"
+EAT = timezone(timedelta(hours=3), "EAT")
+WEEKDAYS = {
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+}
 
 
 class SMSDeliveryError(Exception):
@@ -128,6 +139,14 @@ def send_without_sender_id(message, recipients, rejection_reason):
 
 
 def load_messages(path=MESSAGES_FILE):
+    configuration = load_sms_configuration(path)
+    return {
+        key: reminder["message"]
+        for key, reminder in configuration.items()
+    }
+
+
+def load_sms_configuration(path=MESSAGES_FILE):
     with path.open("r", encoding="utf-8") as messages_file:
         messages = json.load(messages_file)
 
@@ -141,17 +160,165 @@ def load_messages(path=MESSAGES_FILE):
             f"{path} is missing message(s): {', '.join(sorted(missing_messages))}."
         )
 
-    cleaned_messages = {}
+    cleaned_configuration = {}
     for key in required_messages:
-        message = messages[key]
+        message_config = messages[key]
+        schedule = None
+        if isinstance(message_config, dict):
+            if messages.get("timezone") != SCHEDULE_TIME_ZONE:
+                raise ValueError(
+                    f"{path}: timezone must be '{SCHEDULE_TIME_ZONE}' "
+                    "for scheduled reminders."
+                )
+            validate_schedule(message_config, key, path)
+            message = message_config.get("message")
+            schedule = {
+                field: message_config[field]
+                for field in ("frequency", "daysOfWeek", "daysOfMonth", "time")
+                if field in message_config
+            }
+        else:
+            message = message_config
         if not isinstance(message, str) or not message.strip():
             raise ValueError(f"{path}: '{key}' message must be a non-empty string.")
         if "{name}" not in message:
             raise ValueError(
                 f"{path}: '{key}' message must include the '{{name}}' placeholder."
             )
-        cleaned_messages[key] = message.strip()
-    return cleaned_messages
+        cleaned_configuration[key] = {
+            "message": message.strip(),
+            "schedule": schedule,
+        }
+    return cleaned_configuration
+
+
+def validate_schedule(schedule, key, path):
+    time_value = schedule.get("time")
+    if not isinstance(time_value, str) or not re.fullmatch(
+        r"(?:[01]\d|2[0-3]):[0-5]\d", time_value
+    ):
+        raise ValueError(
+            f"{path}: '{key}' time must use 24-hour HH:mm format in "
+            f"{SCHEDULE_TIME_ZONE}."
+        )
+
+    frequency = schedule.get("frequency")
+    if frequency == "weekly":
+        days = schedule.get("daysOfWeek")
+        if (
+            not isinstance(days, list)
+            or not days
+            or any(
+                not isinstance(day, str) or day.casefold() not in WEEKDAYS
+                for day in days
+            )
+        ):
+            raise ValueError(
+                f"{path}: '{key}' weekly schedule must include valid daysOfWeek."
+            )
+    elif frequency == "monthly":
+        days = schedule.get("daysOfMonth")
+        if (
+            not isinstance(days, list)
+            or not days
+            or any(type(day) is not int or day < 1 or day > 31 for day in days)
+        ):
+            raise ValueError(
+                f"{path}: '{key}' monthly schedule must include daysOfMonth "
+                "from 1 to 31."
+            )
+    else:
+        raise ValueError(
+            f"{path}: '{key}' frequency must be 'weekly' or 'monthly'."
+        )
+
+
+def load_schedule_state(path):
+    if not path.exists():
+        return {}
+    with path.open("r", encoding="utf-8") as state_file:
+        state = json.load(state_file)
+    if not isinstance(state, dict):
+        raise ValueError(f"{path} must contain a JSON object.")
+    for key, record in state.items():
+        if (
+            key not in {"meeting", "contribution"}
+            or not isinstance(record, dict)
+            or not isinstance(record.get("occurrence"), str)
+            or not isinstance(record.get("accepted_phones"), list)
+            or any(not isinstance(phone, str) for phone in record["accepted_phones"])
+        ):
+            raise ValueError(f"{path} contains invalid schedule state for '{key}'.")
+    return state
+
+
+def save_schedule_state(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(path.name + ".tmp")
+    with temporary_path.open("w", encoding="utf-8") as state_file:
+        json.dump(state, state_file, indent=2)
+        state_file.write("\n")
+    temporary_path.replace(path)
+    (path.parent / "updated").write_text("updated\n", encoding="utf-8")
+
+
+def scheduled_occurrence(schedule, now):
+    if now.tzinfo is None:
+        raise ValueError("Schedule checks require a timezone-aware datetime.")
+    local_now = now.astimezone(EAT)
+    scheduled_hour, scheduled_minute = map(int, schedule["time"].split(":"))
+    if (local_now.hour, local_now.minute) < (scheduled_hour, scheduled_minute):
+        return None
+
+    if schedule["frequency"] == "weekly":
+        days = {day.casefold() for day in schedule["daysOfWeek"]}
+        if local_now.strftime("%A").casefold() not in days:
+            return None
+        return local_now.date().isoformat()
+
+    if local_now.day not in schedule["daysOfMonth"]:
+        return None
+    return local_now.date().isoformat()
+
+
+def run_scheduled_reminders(configuration, state_path, now=None):
+    current_time = now or datetime.now(EAT)
+    state = load_schedule_state(state_path)
+    due_count = 0
+
+    for key, reminder in configuration.items():
+        schedule = reminder["schedule"]
+        if schedule is None:
+            raise ValueError(
+                f"'{key}' has no schedule; scheduled mode requires schedule "
+                "fields in sms_messages.json."
+            )
+        occurrence = scheduled_occurrence(schedule, current_time)
+        if occurrence is None:
+            continue
+
+        record = state.get(key)
+        if not record or record["occurrence"] != occurrence:
+            record = {"occurrence": occurrence, "accepted_phones": []}
+        accepted_phones = set(record["accepted_phones"])
+
+        def remember_accepted(contact, reminder_key=key, current_record=record):
+            phone = contact["phone"]
+            if phone not in accepted_phones:
+                accepted_phones.add(phone)
+                current_record["accepted_phones"].append(phone)
+                state[reminder_key] = current_record
+                save_schedule_state(state_path, state)
+
+        send_reminder(
+            reminder["message"],
+            skip_phones=accepted_phones,
+            on_accepted=remember_accepted,
+        )
+        due_count += 1
+
+    if due_count == 0:
+        print("No SMS reminders are due.")
 
 
 def load_contacts(path=CONTACTS_FILE):
@@ -340,19 +507,27 @@ def send_sms_to_recipient(message, recipient, sender_id):
     return sender_id_fallback
 
 
-def send_reminder(message_template):
+def send_reminder(message_template, skip_phones=None, on_accepted=None):
     if "{name}" not in message_template:
         raise ValueError(
             "Reminder message template must include the '{name}' placeholder."
         )
 
     contacts = load_contacts()
+    skipped = skip_phones or set()
+    pending_contacts = [
+        contact for contact in contacts if contact["phone"] not in skipped
+    ]
+    if not pending_contacts:
+        print("SMS already accepted for all scheduled contacts.")
+        return
+
     username, api_key, sender_id = load_credentials()
     africastalking.initialize(username, api_key)
 
     failures = []
     sent_count = 0
-    for contact in contacts:
+    for contact in pending_contacts:
         personalized_message = message_template.replace("{name}", contact["name"])
         try:
             sender_id_fallback = send_sms_to_recipient(
@@ -365,6 +540,8 @@ def send_reminder(message_template):
             continue
 
         sent_count += 1
+        if on_accepted is not None:
+            on_accepted(contact)
         if sender_id_fallback:
             sender_id = None
 
@@ -391,10 +568,22 @@ def main(argv=None):
         action="store_true",
         help="Validate contacts and credentials without sending SMS.",
     )
+    mode.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="Send any reminders due according to sms_messages.json.",
+    )
+    parser.add_argument(
+        "--state-file",
+        type=Path,
+        help="Persistent schedule state file required with --scheduled.",
+    )
     args = parser.parse_args(argv)
-    if not (args.meeting or args.contribution or args.check):
+    if not (args.meeting or args.contribution or args.check or args.scheduled):
         parser.print_help()
         return
+    if args.scheduled and args.state_file is None:
+        parser.error("--state-file is required with --scheduled.")
 
     try:
         if args.check:
@@ -405,6 +594,10 @@ def main(argv=None):
                 f"Configuration is valid; {len(contacts)} member(s) found. "
                 "No SMS sent."
             )
+            return
+        if args.scheduled:
+            configuration = load_sms_configuration()
+            run_scheduled_reminders(configuration, args.state_file)
             return
         messages = load_messages()
         message_key = "meeting" if args.meeting else "contribution"

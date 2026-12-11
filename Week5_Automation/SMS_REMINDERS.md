@@ -1,16 +1,18 @@
 # Scheduled SMS reminders
 
-The GitHub Actions workflow named **Scheduled SMS Reminders** runs the meeting
-reminder every Friday at 12:40 UTC and the contribution reminder on the 5th of
-each month at 05:30 UTC. These correspond to 15:40 and 08:30 in East Africa
-Time (UTC+3). GitHub Actions uses UTC and may start scheduled runs a little
-after the requested time.
+The GitHub Actions workflow named **Scheduled SMS Reminders** checks the
+schedule every 15 minutes. It reads the reminder days and times from
+`Week5_Automation/sms_messages.json`, using East Africa Time
+(`Africa/Nairobi`, UTC+3). A reminder is sent on the first poll at or after its
+configured time, so it may be up to 15 minutes late; GitHub Actions can also
+delay scheduled runs.
 
 ## Configure GitHub Actions
 
-1. Keep both reminder messages in `sms_messages.json` and include the
-   `{name}` placeholder where the member's name should appear. The script sends
-   each contact a personalized message.
+1. Edit `Week5_Automation/sms_messages.json` to change a reminder's `message`,
+   `time`, frequency, or day. Times use 24-hour EAT. No workflow edit is needed
+   for schedule changes; the workflow polls every 15 minutes and reads this
+   file. Keep the `{name}` placeholder for personalized delivery.
 2. Add these repository Actions secrets in GitHub:
    - `SMS_USERNAME`
    - `SMS_API_KEY`
@@ -25,12 +27,12 @@ after the requested time.
 4. To test manually, open **Actions → Scheduled SMS Reminders → Run workflow**
    and select either `meeting` or `contribution`.
 
-The schedule is configured by the UTC cron expressions in
-`.github/workflows/scheduled_sms_reminders.yml`. Editing
-`Week5_Automation/sms_schedule.json` does not change the GitHub Actions
-schedule; update the workflow cron expressions when changing the GitHub
-schedule. The JSON file is only used by the optional local Windows Task
-Scheduler installer.
+The workflow's fixed 15-minute polling interval does not change when reminder
+times are edited. A cached send-state prevents already accepted recipients
+from receiving the same scheduled reminder again; failed recipients can be
+retried on a later poll. The optional local Windows Task Scheduler installer
+also reads the schedule from `sms_messages.json` and requires the computer's
+time zone to be set to East Africa Time.
 
 Failed runs write a timestamped reason to `Week5_Automation/sms_run.log`. The
 workflow uploads that file as an artifact when it exists; the same reason is

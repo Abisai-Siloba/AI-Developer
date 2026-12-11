@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $PSScriptRoot "wk5_day5_project_automation_tool.py"
-$schedulePath = Join-Path $PSScriptRoot "sms_schedule.json"
+$messagesPath = Join-Path $PSScriptRoot "sms_messages.json"
 $venvPython = Join-Path $projectRoot ".venv\Scripts\python.exe"
 
 
@@ -17,17 +17,24 @@ if ($LASTEXITCODE -ne 0) {
     throw "SMS configuration check failed; scheduled tasks were not created."
 }
 
-$schedule = Get-Content -LiteralPath $schedulePath -Raw | ConvertFrom-Json -ErrorAction Stop
+$configuration = Get-Content -LiteralPath $messagesPath -Raw | ConvertFrom-Json -ErrorAction Stop
+if ($configuration.timezone -ne "Africa/Nairobi") {
+    throw "Timezone in $messagesPath must be Africa/Nairobi."
+}
+if ([TimeZoneInfo]::Local.Id -ne "E. Africa Standard Time") {
+    throw "Set the Windows time zone to East Africa Time before installing local SMS tasks."
+}
+
 $tasks = @(
     @{
         Name = "Chama Weekly Meeting SMS"
         Argument = "--meeting"
-        Schedule = $schedule.meeting
+        Schedule = $configuration.meeting
     },
     @{
         Name = "Chama Monthly Contribution SMS"
         Argument = "--contribution"
-        Schedule = $schedule.contribution
+        Schedule = $configuration.contribution
     }
 )
 
@@ -39,7 +46,7 @@ foreach ($task in $tasks) {
             [Globalization.CultureInfo]::InvariantCulture
         )
     } catch {
-        throw "Invalid time for $($task.Name) in $schedulePath; use 24-hour HH:mm format."
+        throw "Invalid time for $($task.Name) in $messagesPath; use 24-hour HH:mm format."
     }
 
     switch ([string]$task.Schedule.frequency) {
@@ -57,10 +64,10 @@ foreach ($task in $tasks) {
                         $true
                     )
                 } catch {
-                    throw "Invalid day '$day' for $($task.Name) in $schedulePath."
+                    throw "Invalid day '$day' for $($task.Name) in $messagesPath."
                 }
                 if (-not [System.Enum]::IsDefined([System.DayOfWeek], $parsedDay)) {
-                    throw "Invalid day '$day' for $($task.Name) in $schedulePath."
+                    throw "Invalid day '$day' for $($task.Name) in $messagesPath."
                 }
                 $parsedDays += $parsedDay
             }
@@ -85,7 +92,7 @@ foreach ($task in $tasks) {
             }
             foreach ($day in $daysOfMonth) {
                 if ($day -notmatch '^\d+$' -or [int]$day -lt 1 -or [int]$day -gt 31) {
-                    throw "Invalid dayOfMonth '$day' for $($task.Name) in $schedulePath; use a value from 1 to 31."
+                    throw "Invalid dayOfMonth '$day' for $($task.Name) in $messagesPath; use a value from 1 to 31."
                 }
             }
             $dayElements = (
@@ -107,7 +114,7 @@ foreach ($task in $tasks) {
 "@
         }
         default {
-            throw "Unsupported frequency '$($task.Schedule.frequency)' for $($task.Name) in $schedulePath; use weekly or monthly."
+            throw "Unsupported frequency '$($task.Schedule.frequency)' for $($task.Name) in $messagesPath; use weekly or monthly."
         }
     }
     $task.TriggerXml = $triggerXml

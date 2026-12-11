@@ -1,4 +1,15 @@
 {
-  "meeting": "Dear {name}, Will be having our weekly meeting tomorrow saturday at 8:00pm, kindly keep time",
-  "contribution": "Dear {name}, Kindly remember to pay your monthly contribution to keep your membership active"
+  "timezone": "Africa/Nairobi",
+  "meeting": {
+    "message": "Dear {name},\nWill be having our weekly meeting tomorrow saturday at 8:00pm, kindly keep time",
+    "frequency": "weekly",
+    "daysOfWeek": ["Friday"],
+    "time": "07:00"
+  },
+  "contribution": {
+    "message": "Dear {name},\nKindly remember to pay your monthly contribution to keep your membership active",
+    "frequency": "monthly",
+    "daysOfMonth": [5],
+    "time": "08:00"
+  }
 }
